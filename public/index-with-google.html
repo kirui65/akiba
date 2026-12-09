@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="/styles.css">
     <script src="/theme.js" defer></script>
     <script src="/finance.js" defer></script>
+    <script src="/account.js" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#landing-page">Skip to content</a>
@@ -325,30 +326,28 @@
     </div>
 </div>
 
-<!-- ── DASHBOARD ── -->
+<!-- Signed-in account -->
 <main id="dashboard-app" class="page" tabindex="-1">
     <div class="dashboard-container">
-        <div class="welcome-header">
-            <div class="welcome-text">
-                <div class="section-label">Your wealth, in view</div>
-                <h2 id="userGreeting">Welcome back</h2>
-                <p id="userPhoneDisplay"></p>
-            </div>
-            <div class="avatar-circle" id="avatarInitials">A</div>
-        </div>
-        <div class="balance-grid" id="balanceGrid"></div>
+        <header class="welcome-header">
+            <div class="welcome-text"><p id="accountEyebrow">YOUR EVERYDAY MONEY</p><h1 id="userGreeting">Welcome back</h1><p id="accountSubtitle">A fresh look at your money.</p></div>
+            <button class="avatar-circle" id="avatarInitials" onclick="selectAccountTab('settings')" aria-label="Open your account">B</button>
+        </header>
+        <div id="balanceGrid"></div>
+        <nav id="moneyActions" aria-label="Quick money actions"></nav>
         <div id="dynamicContent"></div>
     </div>
 </main>
-
-<!-- ── BOTTOM NAV (dashboard only) ── -->
 <nav class="bottom-nav" id="bottomNav" style="display:none;" aria-label="Account navigation">
-    <button class="bottom-nav-item active" data-nav="dashboard" aria-current="page"><i class="fas fa-chart-pie" aria-hidden="true"></i><span>Home</span></button>
-    <button class="bottom-nav-item" data-nav="invest"><i class="fas fa-chart-line" aria-hidden="true"></i><span>Invest</span></button>
-    <button class="bottom-nav-item" data-nav="savings"><i class="fas fa-piggy-bank" aria-hidden="true"></i><span>Savings</span></button>
-    <button class="bottom-nav-item" data-nav="loans"><i class="fas fa-hand-holding-usd" aria-hidden="true"></i><span>Loans</span></button>
+    <span class="account-nav-label">YOUR SPACE</span>
+    <button class="bottom-nav-item active" data-nav="dashboard" aria-current="page"><i class="fas fa-house" aria-hidden="true"></i><span>Home</span></button>
     <button class="bottom-nav-item" data-nav="wallet"><i class="fas fa-wallet" aria-hidden="true"></i><span>Wallet</span></button>
-    <button class="bottom-nav-item" data-nav="settings"><i class="fas fa-user-circle" aria-hidden="true"></i><span>Account</span></button>
+    <button class="bottom-nav-item" data-nav="invest"><i class="fas fa-chart-line" aria-hidden="true"></i><span>Invest</span></button>
+    <button class="bottom-nav-item desktop-nav-only" data-nav="savings"><i class="fas fa-piggy-bank" aria-hidden="true"></i><span>Savings</span></button>
+    <button class="bottom-nav-item" data-nav="loans"><i class="fas fa-hand-holding-usd" aria-hidden="true"></i><span>Loans</span></button>
+    <button class="bottom-nav-item desktop-nav-only" data-nav="activity"><i class="fas fa-clock-rotate-left" aria-hidden="true"></i><span>Activity</span></button>
+    <button class="bottom-nav-item" data-nav="settings"><i class="fas fa-user" aria-hidden="true"></i><span>Account</span></button>
+    <div class="account-nav-foot"><span class="nav-brand-mark">B</span><strong>Your next chapter.</strong><small>Save. Grow. Move forward.</small></div>
 </nav>
 
 <!-- Firebase sign-in library (free). Loaded before the main script. -->
@@ -417,206 +416,6 @@
             return res.json().then(function(data){ return { ok:res.ok, status:res.status, data:data }; });
         });
     }
-
-    function updateAvatarAndGreeting(){
-        if(currentUser){
-            var name = currentUser.name||'User';
-            document.getElementById('avatarInitials').innerText = name.charAt(0).toUpperCase();
-            document.getElementById('userGreeting').innerHTML = 'Welcome, ' + escapeHTML(name.split(' ')[0]);
-            document.getElementById('userPhoneDisplay').innerText = currentUser.phone;
-        }
-    }
-
-    function renderBalanceCards(){
-        var loanLimit = currentUser.loanEligibility ? currentUser.loanEligibility.availableLimit : 0;
-        var activeInv = currentUser.activeInvestment ? currentUser.activeInvestment.amount : 0;
-        document.getElementById('balanceGrid').innerHTML =
-            '<div class="balance-card accent"><div class="metric-icon"><i class="fas fa-wallet" aria-hidden="true"></i></div><div class="card-header">Wallet balance</div><div class="balance-amount">'+formatMoney(currentUser.balance)+'</div><small>Available: '+formatMoney(getWithdrawable())+'</small></div>'+
-            '<div class="balance-card"><div class="metric-icon"><i class="fas fa-piggy-bank" aria-hidden="true"></i></div><div class="card-header">Savings</div><div class="balance-amount">'+formatMoney(currentUser.savingsBalance)+'</div><small>Set aside for tomorrow</small></div>'+
-            '<div class="balance-card"><div class="metric-icon"><i class="fas fa-layer-group" aria-hidden="true"></i></div><div class="card-header">Invested</div><div class="balance-amount">'+formatMoney(activeInv)+'</div><small>Profit earned: '+formatMoney(currentUser.totalReturnsEarned)+'</small></div>'+
-            '<div class="balance-card"><div class="metric-icon"><i class="fas fa-hand-holding-usd" aria-hidden="true"></i></div><div class="card-header">'+(currentUser.activeLoan?'Loan to repay':'Loan limit')+'</div><div class="balance-amount">'+formatMoney(currentUser.activeLoan ? currentUser.activeLoan.outstandingAmount : loanLimit)+'</div><small>'+(currentUser.activeLoan?'Due '+formatDate(currentUser.activeLoan.dueAt):'Based on recent investments')+'</small></div>';
-    }
-
-    function renderDashboardContent(){
-        if(!currentUser) return;
-        var txList = currentUser.transactionHistory || [];
-        var txHtml = txList.slice(0,8).map(function(tx){
-            var isCredit = typeof tx === 'string' ? tx.includes('+') : tx.amount > 0;
-            var text = typeof tx === 'string' ? tx : tx.text;
-            return '<div class="transaction-item"><div class="transaction-left"><div class="tx-icon '+(isCredit?'credit':'debit')+'"><i aria-hidden="true" class="fas '+(isCredit?'fa-arrow-down':'fa-arrow-up')+'"></i></div><div>'+escapeHTML(text)+'</div></div></div>';
-        }).join('');
-
-        // Active investment progress block
-        var activeInvHtml = '';
-        if(currentUser.activeInvestment){
-            var inv = currentUser.activeInvestment;
-            var daysElapsed = Math.min(7, Math.floor((Date.now() - inv.startDate) / 86400000));
-            var daysLeft = Math.max(0, 7 - daysElapsed);
-            var pct = Math.round((daysElapsed / 7) * 100);
-            activeInvHtml =
-                '<div class="inv-progress-card">'+
-                '<h4><i aria-hidden="true" class="fas fa-hourglass-half"></i> Active Investment</h4>'+
-                '<div class="inv-progress-row">'+
-                    '<div><div class="inv-progress-amt">KES '+Number(inv.amount).toLocaleString()+'</div><div class="inv-progress-return">Returns KES '+Number(inv.returnAmount).toLocaleString()+' in '+daysLeft+' day'+(daysLeft!==1?'s':'')+'</div></div>'+
-                    '<div class="badge-pill" style="background:rgba(255,255,255,0.15);color:white;">'+pct+'% complete</div>'+
-                '</div>'+
-                '<div class="inv-progress-bar"><div class="inv-progress-fill" style="width:'+pct+'%"></div></div>'+
-                '<div class="inv-progress-meta"><span>Day '+daysElapsed+' of 7</span><span>'+daysLeft+' day'+(daysLeft!==1?'s':'')+' remaining</span></div>'+
-                '</div>';
-        }
-
-        var emptyTx = '<div style="text-align:center;padding:24px 0;color:var(--text-muted)"><i aria-hidden="true" class="fas fa-receipt" style="font-size:32px;margin-bottom:10px;opacity:0.4;display:block"></i>No transactions yet.<br><small>Make your first deposit to get started!</small></div>';
-
-        document.getElementById('dynamicContent').innerHTML =
-            '<div class="dashboard-toolbar"><div><h2>Your overview</h2><p>A little clarity for your next move.</p></div><div class="quick-actions"><button class="btn-primary" onclick="selectAccountTab(&quot;deposit&quot;)"><i class="fas fa-plus" aria-hidden="true"></i> Add money</button><button class="btn-outline" onclick="selectAccountTab(&quot;invest&quot;)"><i class="fas fa-chart-line" aria-hidden="true"></i> Explore plans</button></div></div>'+
-            renderProductShortcuts()+
-            activeInvHtml+
-            '<div class="card"><h3><i aria-hidden="true" class="fas fa-history"></i> Recent Activity</h3>'+(txHtml||emptyTx)+'</div>'+
-            '<div class="card"><h3><i aria-hidden="true" class="fas fa-gift"></i> A little extra for your journey</h3><div class="bonus-grid"><span class="badge-pill">Welcome: KES 50</span><span class="badge-pill">First Deposit 200+: KES 75</span><span class="badge-pill">Referral: KES 50</span></div></div>';
-    }
-
-    function renderProductShortcuts(){
-        return `<div class="product-grid account-products"><button class="product-shortcut" onclick="selectAccountTab('savings')"><i class="fas fa-piggy-bank" aria-hidden="true"></i><span><strong>Build your savings</strong><small>Set aside something for tomorrow.</small></span><i class="fas fa-arrow-right" aria-hidden="true"></i></button><button class="product-shortcut" onclick="selectAccountTab('invest')"><i class="fas fa-chart-line" aria-hidden="true"></i><span><strong>Put your plans in motion</strong><small>Explore 7-day investments.</small></span><i class="fas fa-arrow-right" aria-hidden="true"></i></button><button class="product-shortcut" onclick="selectAccountTab('loans')"><i class="fas fa-hand-holding-usd" aria-hidden="true"></i><span><strong>Explore your loan limit</strong><small>Support built on your investments.</small></span><i class="fas fa-arrow-right" aria-hidden="true"></i></button></div>`;
-    }
-    function walletTabs(selected){
-        return `<div class="dashboard-toolbar"><div><h2>Your wallet</h2><p>Move money with M-Pesa.</p></div></div><div class="tab-bar-inner" aria-label="Wallet actions"><button class="tab-inner-btn ${selected==='deposit'?'active':''}" onclick="selectAccountTab('deposit')">Add money</button><button class="tab-inner-btn ${selected==='withdraw'?'active':''}" onclick="selectAccountTab('withdraw')">Withdraw to M-Pesa</button></div>`;
-    }
-
-    function renderInvestTab(){
-        if(!currentUser) return;
-        var plansHtml = Object.entries(INVESTMENT_RULES).map(function(e){
-            var amt=e[0], ret=e[1];
-            return '<button type="button" class="investment-plan-card" data-amt="'+amt+'" aria-pressed="false"><span class="plan-amount">KES '+parseInt(amt).toLocaleString()+'</span><span class="plan-return">Returns: KES '+ret.toLocaleString()+'</span><span class="badge-pill">+KES '+(ret-amt).toLocaleString()+' profit</span><small>7-day investment cycle</small></button>';
-        }).join('');
-        var activeDetail = currentUser.activeInvestment ?
-            '<div class="countdown" style="margin-top:0"><span>Active: KES '+currentUser.activeInvestment.amount.toLocaleString()+' returns KES '+currentUser.activeInvestment.returnAmount.toLocaleString()+'</span></div>'
-            : '<p style="color:var(--text-muted)">No active investment. Choose a plan.</p>';
-        var selectOpts = Object.keys(INVESTMENT_RULES).map(function(k){ return '<option value="'+k+'">KES '+parseInt(k).toLocaleString()+' - Returns '+INVESTMENT_RULES[k].toLocaleString()+'</option>'; }).join('');
-        document.getElementById('dynamicContent').innerHTML =
-            '<div class="plans-grid" id="plansGrid">'+plansHtml+'</div>'+
-            '<div class="card"><h3><i aria-hidden="true" class="fas fa-hand-holding-usd"></i> Start Investment (Min KES 300)</h3>'+
-            '<select aria-label="Investment plan" id="planSelect" style="width:100%;padding:12px;border:1.5px solid var(--border-light);border-radius:12px;margin-bottom:12px;">'+selectOpts+'</select>'+
-            '<button class="btn-primary" onclick="investSelected()">Lock for 7 days</button></div>'+
-            '<div class="card"><h4>Active Investment</h4>'+activeDetail+'</div>';
-        document.querySelectorAll('.investment-plan-card').forEach(function(card){
-            card.addEventListener('click', function(){ document.getElementById('planSelect').value = card.getAttribute('data-amt'); syncPlanSelection(); });
-        });
-        document.getElementById('planSelect').addEventListener('change', syncPlanSelection);
-        syncPlanSelection();
-    }
-
-    function syncPlanSelection(){
-        var value = document.getElementById('planSelect').value;
-        document.querySelectorAll('.investment-plan-card').forEach(function(card){
-            var selected = card.getAttribute('data-amt') === value;
-            card.classList.toggle('selected', selected);
-            card.setAttribute('aria-pressed', String(selected));
-        });
-    }
-
-    function renderDepositTab(){
-        if(!currentUser) return;
-        document.getElementById('dynamicContent').innerHTML = walletTabs('deposit')+
-            '<div class="card"><h3><i aria-hidden="true" class="fas fa-mobile-alt"></i> M-Pesa Deposit <span class="badge-pill" style="margin-left:8px">First KES 200+ gets KES 75 bonus!</span></h3>'+
-            '<div class="stk-hint"><i aria-hidden="true" class="fas fa-info-circle"></i><p><strong>How it works:</strong> Enter your number and amount, then tap <em>Send STK Push</em>. Within 10 seconds your phone will vibrate with an M-Pesa PIN prompt. Enter your PIN to complete the deposit — do not close the app while waiting.</p></div>'+
-            '<div class="form-group"><label for="depositPhone">M-Pesa Number</label><input type="tel" id="depositPhone" placeholder="Enter M-Pesa Number"></div>'+
-            '<div class="form-group"><label for="depositAmount">Amount (KES)</label><input type="number" id="depositAmount" placeholder="Min KES 100"></div>'+
-            '<div class="preset-group">'+
-            '<button class="preset-btn" onclick="setDeposit(100)">KES 100</button>'+
-            '<button class="preset-btn" onclick="setDeposit(200)">KES 200 🎁</button>'+
-            '<button class="preset-btn" onclick="setDeposit(500)">KES 500</button>'+
-            '<button class="preset-btn" onclick="setDeposit(1000)">KES 1,000</button>'+
-            '</div>'+
-            '<button class="btn-primary" onclick="processDeposit()"><i aria-hidden="true" class="fas fa-paper-plane"></i> Send STK Push</button></div>';
-    }
-
-    function renderWithdrawTab(){
-        if(!currentUser) return;
-        document.getElementById('dynamicContent').innerHTML = walletTabs('withdraw')+
-            '<div class="card"><h3><i aria-hidden="true" class="fas fa-hand-holding-heart"></i> Withdraw to M-Pesa</h3>'+
-            '<div class="form-group"><label for="withdrawPhone">M-Pesa Number</label><input type="tel" id="withdrawPhone" value="'+escapeHTML(currentUser.phone||'')+'" placeholder="e.g. 0712345678 or 0112345678"></div>'+
-            '<div class="form-group"><label for="withdrawAmount">Amount (KES)</label><input type="number" id="withdrawAmount" placeholder="Min KES 200"></div>'+
-            '<p class="warning-text">Withdrawable: KES '+getWithdrawable().toLocaleString()+' (bonus is non-withdrawable)</p>'+
-            '<button class="btn-primary" onclick="processWithdraw()">Request Withdrawal</button></div>';
-    }
-
-    function renderReferralsTab(){
-        if(!currentUser) return;
-        var refLink = getInviteLink(currentUser.phone);
-        var totalRefs = currentUser.totalReferrals || 0;
-        var refBonus = currentUser.referralBonus || 0;
-        var refHistory = (currentUser.referralHistory || []);
-        var historyHtml = refHistory.length ? refHistory.map(function(r){
-            var earned = r.status === 'bonus earned';
-            var maskedPhone = r.phone ? (String(r.phone).slice(0,4)+'****'+String(r.phone).slice(-2)) : '';
-            var subtitle = earned
-                ? ('Deposited KES '+Number(r.amount||0).toLocaleString()+' · '+new Date(r.date).toLocaleDateString())
-                : ('Joined '+new Date(r.date).toLocaleDateString()+' · '+maskedPhone+' · awaiting first deposit');
-            var badge = earned ? '<span class="badge-pill">+KES 50</span>' : '<span class="badge-pill" style="background:var(--border-light);color:var(--text-muted)">Pending</span>';
-            return '<div class="transaction-item"><div class="transaction-left"><div class="tx-icon credit"><i aria-hidden="true" class="fas fa-user-plus"></i></div><div><strong>'+escapeHTML(r.name||'Friend')+'</strong><br><small>'+subtitle+'</small></div></div>'+badge+'</div>';
-        }).join('') : '<p style="color:var(--text-muted);font-size:13px;padding:8px 0">No referrals yet. Share your link to start earning!</p>';
-
-        document.getElementById('dynamicContent').innerHTML =
-            '<div class="card"><h3><i aria-hidden="true" class="fas fa-users"></i> Invite & Earn</h3>'+
-            '<p style="font-size:14px;color:var(--text-muted);margin-bottom:16px;line-height:1.6">Share your link. When your friend signs up and deposits <strong style="color:var(--brand-primary)">KES 200+</strong>, you earn <strong style="color:var(--brand-primary)">KES 50 bonus</strong> instantly.</p>'+
-            '<div class="form-group"><label for="refLinkInput">Your Invite Link</label><div style="display:flex;gap:8px;align-items:center"><input type="text" id="refLinkInput" value="'+escapeHTML(refLink)+'" readonly style="flex:1;font-size:12px"><button class="btn-primary" style="white-space:nowrap" onclick="copyRefLink()"><i aria-hidden="true" class="fas fa-copy"></i> Copy</button></div></div>'+
-            '<div style="display:flex;gap:8px;margin-top:4px">'+
-            '<button class="btn-outline" style="flex:1" onclick="shareWhatsApp()"><i aria-hidden="true" class="fab fa-whatsapp"></i> WhatsApp</button>'+
-            '</div></div>'+
-            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:18px">'+
-            '<div class="balance-card" style="text-align:center"><div class="card-header" style="justify-content:center">Friends Invited</div><div class="balance-amount">'+totalRefs+'</div></div>'+
-            '<div class="balance-card accent" style="text-align:center"><div class="card-header" style="justify-content:center;color:rgba(255,255,255,0.7)">Bonus Earned</div><div class="balance-amount">KES '+refBonus.toLocaleString()+'</div></div>'+
-            '</div>'+
-            '<div class="card"><h3><i aria-hidden="true" class="fas fa-list"></i> Referral History</h3>'+historyHtml+'</div>';
-    }
-
-    function renderSettingsTab(){
-        if(!currentUser) return;
-        var emailNote = currentUser.email ? '' : '<small style="color:#D97706;display:block;margin-top:4px">Add an email so you can recover your password if you forget it.</small>';
-
-        // Google link card: only shown once Firebase is configured
-        var googleCard = '';
-        if(googleEnabled()){
-            var googleBody = currentUser.googleEmail
-                ? '<p style="font-size:14px;color:var(--text-mid);margin-bottom:12px">Linked to <strong>'+escapeHTML(currentUser.googleEmail)+'</strong>. You can sign in with Google on the login screen.</p>'
-                : '<p style="font-size:14px;color:var(--text-muted);margin-bottom:12px;line-height:1.6">Link your Google account to sign in faster next time. Your balance stays on this account.</p>'+
-                  '<button class="btn-outline" onclick="linkGoogle()"><i aria-hidden="true" class="fab fa-google"></i> Link Google account</button>';
-            googleCard = '<div class="card"><h3><i aria-hidden="true" class="fab fa-google"></i> Google Sign-In</h3>'+googleBody+'</div>';
-        }
-
-        document.getElementById('dynamicContent').innerHTML =
-            '<div class="card"><h3><i class="fas fa-gift" aria-hidden="true"></i> Invite & earn</h3><p class="finance-help">Share Brandsphere with a friend and explore your referral bonuses.</p><button class="btn-outline" onclick="selectAccountTab(&quot;referrals&quot;)">View referrals <i class="fas fa-arrow-right" aria-hidden="true"></i></button></div>'+
-            '<div class="card"><h3><i aria-hidden="true" class="fas fa-user-edit"></i> Profile</h3>'+
-            '<div class="form-group"><label for="profileName">Full Name</label><input type="text" id="profileName" value="'+escapeHTML(currentUser.name||'')+'" placeholder="Full name"></div>'+
-            '<div class="form-group"><label for="profileEmail">Email</label><input type="email" id="profileEmail" value="'+escapeHTML(currentUser.email||'')+'" placeholder="you@example.com">'+emailNote+'</div>'+
-            '<button class="btn-outline" onclick="updateProfile()"><i aria-hidden="true" class="fas fa-save"></i> Save Changes</button></div>'+
-            '<div class="card"><h3><i aria-hidden="true" class="fas fa-key"></i> Change Password</h3>'+
-            '<div class="form-group"><input type="password" id="currentPass" aria-label="Current password" placeholder="Current password"></div>'+
-            '<div class="form-group"><input type="password" id="newPass" aria-label="New password" placeholder="New password (min 6 chars)"></div>'+
-            '<div class="form-group"><input type="password" id="confirmPass" aria-label="Confirm new password" placeholder="Confirm new password"></div>'+
-            '<button class="btn-primary" onclick="changePassword()"><i aria-hidden="true" class="fas fa-lock"></i> Update Password</button></div>'+
-            googleCard+
-            '<div class="card"><h3><i aria-hidden="true" class="fas fa-shield-alt"></i> Security</h3>'+
-            '<button class="btn-outline" onclick="openResetPasswordModal()"><i aria-hidden="true" class="fas fa-key"></i> Reset Password via Email</button>&nbsp;'+
-            '<button class="btn-outline" onclick="manualLogout()"><i aria-hidden="true" class="fas fa-sign-out-alt"></i> Logout</button></div>'+
-            '<div class="card"><h3><i aria-hidden="true" class="fas fa-adjust"></i> Appearance</h3>'+
-            '<button class="btn-outline" onclick="toggleDarkMode()"><i aria-hidden="true" class="fas fa-moon"></i> Toggle Dark Mode</button></div>';
-    }
-
-    function renderActiveNav(){
-        if(!currentUser){ document.getElementById('dynamicContent').innerHTML='<div class="card">Please login to continue.</div>'; return; }
-        renderBalanceCards();
-        if(activeNav==='dashboard') renderDashboardContent();
-        else if(activeNav==='invest') renderInvestTab();
-        else if(activeNav==='savings') renderSavingsTab();
-        else if(activeNav==='loans') renderLoansTab();
-        else if(activeNav==='wallet' || activeNav==='deposit') renderDepositTab();
-        else if(activeNav==='withdraw') renderWithdrawTab();
-        else if(activeNav==='referrals') renderReferralsTab();
-        else if(activeNav==='settings') renderSettingsTab();
-    }
-
-    function updateUIAfterChange(){ updateAvatarAndGreeting(); renderActiveNav(); }
 
     function setDeposit(amt){ var el=document.getElementById('depositAmount'); if(el) { el.value=amt; el.dispatchEvent(new Event('input', {bubbles:true})); } }
 
@@ -904,20 +703,7 @@
     function closeDepositConfirm(){ document.getElementById('depositConfirmModal').style.display='none'; depositInFlight=false; hideLoader(); }
 
     // ── Withdraw ──────────────────────────────────────────────────────────────
-    function processWithdraw(){
-        if(!currentUser){ showToast('Please login first'); return; }
-        var amount=parseFloat(document.getElementById('withdrawAmount') && document.getElementById('withdrawAmount').value);
-        var wPhone=document.getElementById('withdrawPhone') && document.getElementById('withdrawPhone').value.trim();
-        if(!wPhone || !wPhone.match(/^0(7|1)[0-9]{8}$/)){ showToast('Valid M-Pesa number required'); return; }
-        if(isNaN(amount)||amount<200){ showToast('Minimum withdrawal KES 200'); return; }
-        if(amount>getWithdrawable()){ showToast('Insufficient withdrawable balance'); return; }
-        showLoader();
-        api('/api/withdraw','POST',{phone:currentUser.phone,amount:amount,withdrawPhone:wPhone}).then(function(data){
-            currentUser=data.user; saveSession(currentUser); hideLoader();
-            updateUIAfterChange(); showToast('Withdrawal of KES '+amount.toLocaleString()+' submitted. Arrives within 24h.');
-            resetIdleTimer();
-        }).catch(function(e){ hideLoader(); showToast(e.message); });
-    }
+
 
     // ── Profile & Password ────────────────────────────────────────────────────
     function updateProfile(){
@@ -1010,13 +796,15 @@
     function selectAccountTab(name){
         if(!currentUser) return;
         activeNav = name;
-        var navName = ['deposit','withdraw'].includes(name) ? 'wallet' : name === 'referrals' ? 'settings' : name;
+        var navName = ['deposit','withdraw','send'].includes(name) ? 'wallet' : name === 'referrals' ? 'settings' : name;
         document.querySelectorAll('.bottom-nav-item').forEach(function(button){
             var selected = button.getAttribute('data-nav') === navName;
             button.classList.toggle('active', selected);
             button.setAttribute('aria-current', selected ? 'page' : 'false');
         });
         renderActiveNav(); resetIdleTimer();
+        window.scrollTo({top:0, behavior:'instant'});
+        var heading=document.getElementById('userGreeting'); heading.tabIndex=-1; heading.focus({preventScroll:true});
     }
     document.querySelectorAll('.bottom-nav-item').forEach(function(button){
         button.addEventListener('click', function(){
@@ -1027,7 +815,7 @@
                 if(!currentUser || currentUser.phone !== phone || authToken !== token || financeBusy || loanReview.inFlight) return;
                 // Apply fresh balances without replacing a form the user is editing.
                 currentUser = user; saveSession(user); renderBalanceCards();
-                if(activeNav === 'dashboard' || activeNav === 'loans') renderActiveNav();
+                if(['dashboard','wallet','activity'].includes(activeNav)) renderActiveNav();
             }).catch(function(){});
         });
     });
