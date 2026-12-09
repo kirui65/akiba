@@ -3,6 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const nodemailer = require('nodemailer');
 const admin = require('firebase-admin');
+const { publicUser, roundMoney, history } = require('./products');
 
 // ── Firebase init ─────────────────────────────────────────────────────────────
 admin.initializeApp({
@@ -33,16 +34,16 @@ const mailTransport = (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD)
 async function sendResetCodeEmail(toEmail, code, name) {
     if (!mailTransport) throw new Error('Email not configured (missing GMAIL_USER/GMAIL_APP_PASSWORD)');
     await mailTransport.sendMail({
-        from: `"Akiba Wealth" <${process.env.GMAIL_USER}>`,
+        from: `"Brandsphere Investements Ltd" <${process.env.GMAIL_USER}>`,
         to: toEmail,
-        subject: `Your Akiba Wealth password reset code: ${code}`,
-        text: `Hi ${name || ''},\n\nYour password reset code is ${code}. It expires in 15 minutes.\n\nIf you didn't request this, you can safely ignore this email.\n\n— Akiba Wealth`,
+        subject: `Your Brandsphere Investements Ltd password reset code: ${code}`,
+        text: `Hi ${name || ''},\n\nYour password reset code is ${code}. It expires in 15 minutes.\n\nIf you didn't request this, you can safely ignore this email.\n\n— Brandsphere Investements Ltd`,
         html: `<div style="font-family:Arial,sans-serif;max-width:420px;margin:0 auto;padding:24px">
-            <h2 style="color:#0F6E3F;margin-bottom:4px">Akiba Wealth</h2>
+            <h2 style="color:#3855dc;margin-bottom:4px">Brandsphere Investements Ltd</h2>
             <p>Hi ${name || ''},</p>
             <p>Your password reset code is:</p>
-            <p style="font-size:32px;font-weight:700;letter-spacing:6px;color:#0B3B2A;margin:16px 0">${code}</p>
-            <p style="color:#5A6E64;font-size:13px">This code expires in 15 minutes. If you didn't request this, you can safely ignore this email.</p>
+            <p style="font-size:32px;font-weight:700;letter-spacing:6px;color:#101c46;margin:16px 0">${code}</p>
+            <p style="color:#626d83;font-size:13px">This code expires in 15 minutes. If you didn't request this, you can safely ignore this email.</p>
         </div>`
     });
 }
@@ -67,8 +68,7 @@ function genToken() {
     return crypto.randomBytes(24).toString('hex');
 }
 function stripPrivate(user) {
-    const { password, authToken, ...safe } = user;
-    return safe;
+    return publicUser(user);
 }
 async function requireAuth(req, res, phone) {
     const header = req.headers['authorization'] || '';
@@ -96,7 +96,7 @@ app.post('/api/signup', async (req, res) => {
     let referredBy = null;
     if (refCode) {
         const code = refCode.toUpperCase();
-        if (!/^AK[A-Z0-9]{6}$/.test(code)) return res.status(400).json({ error: 'Invalid referral code' });
+        if (!/^(AK|BS)[A-Z0-9]{6}$/.test(code)) return res.status(400).json({ error: 'Invalid referral code' });
         // Find inviter by code
         const snap = await db.collection('users').where('inviteCode', '==', code).limit(1).get();
         if (snap.empty) return res.status(400).json({ error: 'Invalid referral code' });
@@ -108,7 +108,7 @@ app.post('/api/signup', async (req, res) => {
     // Generate invite code for new user
     let h = 0;
     for (let i = 0; i < phone.length; i++) h = Math.imul(31, h) + phone.charCodeAt(i) | 0;
-    const inviteCode = 'AK' + Math.abs(h).toString(36).toUpperCase().padStart(6, '0').slice(0, 6);
+    const inviteCode = 'BS' + Math.abs(h).toString(36).toUpperCase().padStart(6, '0').slice(0, 6);
     const authToken = genToken();
 
     const newUser = {
@@ -116,6 +116,10 @@ app.post('/api/signup', async (req, res) => {
         balance: 50,
         bonusAmount: 50,
         activeInvestment: null,
+        investmentHistory: [],
+        savingsBalance: 0,
+        activeLoan: null,
+        loanHistory: [],
         totalReturnsEarned: 0,
         referralBonus: 0,
         totalReferrals: 0,
@@ -232,76 +236,8 @@ app.post('/api/change-password', async (req, res) => {
     res.json({ success: true });
 });
 
-// ── INVEST ────────────────────────────────────────────────────────────────────
-app.post('/api/invest', async (req, res) => {
-    const { phone, amount } = req.body;
-    const RULES = { 300: 400, 800: 1200, 1000: 1600, 2000: 3000, 5000: 6500, 10000: 15000, 20000: 30000 };
-    const returnAmount = RULES[Number(amount)];
-    if (!returnAmount) return res.status(400).json({ error: 'Invalid plan amount' });
-
-    const user = await requireAuth(req, res, phone);
-    if (!user) return;
-    if (user.balance < amount) return res.status(400).json({ error: 'Insufficient balance' });
-    if (user.activeInvestment) return res.status(400).json({ error: 'You have an active investment. Wait for maturity.' });
-
-    const updatedUser = {
-        ...user,
-        balance: user.balance - Number(amount),
-        activeInvestment: { amount: Number(amount), returnAmount, startDate: Date.now() },
-        transactionHistory: [`📈 Invested KES ${Number(amount).toLocaleString()} → returns KES ${returnAmount.toLocaleString()} after 7 days`, ...(user.transactionHistory || [])].slice(0, 100)
-    };
-    await saveUser(phone, updatedUser);
-    res.json({ success: true, user: stripPrivate(updatedUser) });
-});
-
-// ── CHECK MATURED INVESTMENT ──────────────────────────────────────────────────
-app.post('/api/check-matured', async (req, res) => {
-    const { phone } = req.body;
-    const user = await requireAuth(req, res, phone);
-    if (!user) return;
-    if (!user.activeInvestment) return res.json({ matured: false, user: stripPrivate(user) });
-
-    const elapsed = Date.now() - user.activeInvestment.startDate;
-    const sevenDays = 7 * 24 * 60 * 60 * 1000;
-    if (elapsed < sevenDays) return res.json({ matured: false, user: stripPrivate(user) });
-
-    const { amount, returnAmount } = user.activeInvestment;
-    const profit = returnAmount - amount;
-    const updatedUser = {
-        ...user,
-        balance: user.balance + returnAmount,
-        totalReturnsEarned: (user.totalReturnsEarned || 0) + profit,
-        activeInvestment: null,
-        transactionHistory: [`💰 Investment matured! +KES ${returnAmount.toLocaleString()} (profit: KES ${profit.toLocaleString()})`, ...(user.transactionHistory || [])].slice(0, 100)
-    };
-    await saveUser(phone, updatedUser);
-    res.json({ matured: true, user: stripPrivate(updatedUser) });
-});
-
-// ── WITHDRAW (manual — admin approves) ───────────────────────────────────────
-app.post('/api/withdraw', async (req, res) => {
-    const { phone, amount, withdrawPhone } = req.body;
-    const MIN = 200;
-    if (!amount || Number(amount) < MIN) return res.status(400).json({ error: `Minimum withdrawal is KES ${MIN}` });
-    const user = await requireAuth(req, res, phone);
-    if (!user) return;
-
-    const withdrawable = user.balance - (user.bonusAmount || 0);
-    if (withdrawable < Number(amount)) return res.status(400).json({ error: `Insufficient withdrawable balance. Available: KES ${withdrawable}` });
-
-    const updatedUser = {
-        ...user,
-        balance: user.balance - Number(amount),
-        transactionHistory: [`💸 Withdrawal KES ${Number(amount).toLocaleString()} to ${withdrawPhone} — Processing`, ...(user.transactionHistory || [])].slice(0, 100)
-    };
-    // Log withdrawal request for admin
-    await db.collection('withdrawals').add({
-        phone, withdrawPhone, amount: Number(amount),
-        status: 'pending', requestedAt: Date.now()
-    });
-    await saveUser(phone, updatedUser);
-    res.json({ success: true, user: stripPrivate(updatedUser), message: 'Withdrawal request submitted. Processing within 24 hours.' });
-});
+// Investments, savings, loans and withdrawals share atomic account updates.
+require('./account-routes')(app, { db });
 
 // ── DEPOSIT: Trigger Lipwa STK push ──────────────────────────────────────────
 app.post('/api/deposit', async (req, res) => {
@@ -318,7 +254,7 @@ app.post('/api/deposit', async (req, res) => {
     if (!user) return;
 
     // Build api_ref server-side
-    const api_ref = `AKIBA-DEP-${phone}-${Date.now()}`;
+    const api_ref = `BRANDSPHERE-DEP-${phone}-${Date.now()}`;
     console.log('Generated api_ref:', api_ref);
 
     const LIPWA_KEY     = process.env.LIPWA_API_KEY;
@@ -382,76 +318,61 @@ app.post('/api/callback', async (req, res) => {
     console.log('Lipwa callback:', JSON.stringify(payload));
 
     if (payload.status === 'payment.success') {
-        // api_ref format: AKIBA-DEP-07XXXXXXXX-timestamp
         const parts = payload.api_ref?.split('-');
         const phone = parts?.[2];
         const amount = Number(payload.amount);
-
-        if (!phone) {
-            console.error('Callback: could not extract phone from api_ref:', payload.api_ref);
+        if (!/^0[17]\d{8}$/.test(phone || '') || !Number.isFinite(amount) || amount <= 0) {
+            return res.status(400).json({ error: 'Invalid payment confirmation.' });
         }
-
-        if (phone) {
-            const user = await getUser(phone);
-            if (!user) {
-                console.error('Callback: no user found for phone:', phone);
-            }
-            if (user) {
+        // The receipt prevents duplicate callbacks from crediting the same deposit.
+        const receiptId = crypto.createHash('sha256').update(String(payload.api_ref)).digest('hex');
+        const paymentRef = db.collection('transactions').doc(receiptId);
+        const userRef = db.collection('users').doc(phone);
+        try {
+            await db.runTransaction(async transaction => {
+                const payment = await transaction.get(paymentRef);
+                if (payment.exists) return;
+                const snapshot = await transaction.get(userRef);
+                if (!snapshot.exists) return;
+                const user = snapshot.data();
                 const isFirstDeposit = !user.firstDepositBonusGiven;
-                const firstDepositBonus = (isFirstDeposit && amount >= 200) ? 75 : 0;
-                const mpesaCode = payload.mpesa_code || null;
-                const txNote = `📥 Deposited KES ${amount.toLocaleString()} via M-Pesa${mpesaCode ? ` (${mpesaCode})` : ''}${firstDepositBonus ? ` + KES ${firstDepositBonus} first deposit bonus` : ''}`;
-
-                let updatedUser = {
-                    ...user,
-                    balance: user.balance + amount + firstDepositBonus,
+                const firstDepositBonus = isFirstDeposit && amount >= 200 ? 75 : 0;
+                const now = Date.now();
+                const update = {
+                    balance: roundMoney(user.balance + amount + firstDepositBonus),
                     bonusAmount: (user.bonusAmount || 0) + firstDepositBonus,
-                    firstDepositBonusGiven: isFirstDeposit ? true : user.firstDepositBonusGiven,
-                    transactionHistory: [txNote, ...(user.transactionHistory || [])].slice(0, 100)
+                    firstDepositBonusGiven: true,
+                    transactionHistory: history(user, { type: 'deposit', amount, date: now, text: `Deposited KES ${amount.toLocaleString()} via M-Pesa${firstDepositBonus ? ' + KES 75 first deposit bonus' : ''}` })
                 };
-
-                // Referral bonus: credit inviter KES 50 once their friend's first deposit clears KES 200.
-                // The "joined" entry for this person was already recorded on the inviter's side at
-                // signup — we update that same entry here instead of adding a second one.
-                if (!user.referralBonusPaid && user.referredBy && amount >= 200) {
-                    updatedUser.referralBonusPaid = true;
-                    const inviter = await getUser(user.referredBy);
-                    if (inviter) {
-                        const REFERRAL_BONUS = 50;
-                        const updatedHistory = (inviter.referralHistory || []).map(function(entry) {
-                            if (entry.phone === phone && entry.status === 'joined') {
-                                return { ...entry, status: 'bonus earned', amount, date: Date.now() };
-                            }
-                            return entry;
-                        });
-                        await saveUser(user.referredBy, {
-                            balance: inviter.balance + REFERRAL_BONUS,
-                            bonusAmount: (inviter.bonusAmount || 0) + REFERRAL_BONUS,
-                            referralBonus: (inviter.referralBonus || 0) + REFERRAL_BONUS,
-                            referralHistory: updatedHistory,
-                            transactionHistory: [`🤝 Referral bonus +KES ${REFERRAL_BONUS} — ${user.name} deposited!`, ...(inviter.transactionHistory || [])].slice(0, 100)
-                        });
-                    }
+                let inviterSnapshot = null;
+                const inviterRef = user.referredBy && user.referredBy !== phone ? db.collection('users').doc(user.referredBy) : null;
+                if (!user.referralBonusPaid && inviterRef && amount >= 200) inviterSnapshot = await transaction.get(inviterRef);
+                if (inviterSnapshot?.exists) {
+                    const inviter = inviterSnapshot.data();
+                    transaction.update(inviterRef, {
+                        balance: roundMoney(inviter.balance + 50), bonusAmount: (inviter.bonusAmount || 0) + 50,
+                        referralBonus: (inviter.referralBonus || 0) + 50,
+                        referralHistory: (inviter.referralHistory || []).map(entry => entry.phone === phone && entry.status === 'joined' ? { ...entry, status: 'bonus earned', amount, date: now } : entry),
+                        transactionHistory: history(inviter, { type: 'referral_bonus', amount: 50, date: now, text: `Referral bonus +KES 50 — ${user.name} deposited` })
+                    });
+                    update.referralBonusPaid = true;
                 }
-
-                await saveUser(phone, updatedUser);
-
-                // Log transaction
-                await db.collection('transactions').add({
-                    phone, amount, receipt: payload.mpesa_code || null,
-                    status: 'success', createdAt: Date.now(), api_ref: payload.api_ref
-                });
-            }
+                transaction.update(userRef, update);
+                transaction.set(paymentRef, { phone, amount, receipt: payload.mpesa_code || null, status: 'success', createdAt: now, api_ref: payload.api_ref });
+            });
+        } catch (error) {
+            console.error('Payment confirmation failed:', error.message);
+            return res.status(500).json({ error: 'Could not record payment. Retry the callback.' });
         }
     }
     res.json({ received: true });
 });
 
 // ── GOOGLE SIGN-IN (see google-auth.js) ──────────────────────────────────────
-require('./google-auth')(app, { db, admin });
+require('./google-auth')(app, { db, admin, publicUser });
 
 // SPA fallback
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Akiba Wealth running on port ${PORT}`));
+app.listen(PORT, () => console.log(`Brandsphere Investements Ltd running on port ${PORT}`));
